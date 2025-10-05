@@ -12,6 +12,14 @@ provider "aws" {
   region = var.aws_region
 }
 
+# MISCONFIGURATION: Allow public S3 buckets at account level
+resource "aws_s3_account_public_access_block" "allow_public" {
+  block_public_acls       = false  # INSECURE: Allows public ACLs
+  block_public_policy     = false  # INSECURE: Allows public policies
+  ignore_public_acls      = false  # INSECURE: Does not ignore public ACLs
+  restrict_public_buckets = false  # INSECURE: Allows public buckets
+}
+
 variable "aws_region" {
   description = "AWS region for resources"
   type        = string
@@ -61,12 +69,24 @@ resource "aws_s3_bucket_public_access_block" "misconfigured" {
 # MISCONFIGURATION 4: No Logging
 # (Intentionally not configuring access logging)
 
-# MISCONFIGURATION 5: Public Read ACL
-resource "aws_s3_bucket_acl" "misconfigured_acl" {
+# MISCONFIGURATION 5: Public Read Bucket Policy
+resource "aws_s3_bucket_policy" "misconfigured_policy" {
   depends_on = [aws_s3_bucket_public_access_block.misconfigured]
 
   bucket = aws_s3_bucket.misconfigured_bucket.id
-  acl    = "public-read"  # INSECURE: Makes bucket publicly readable
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "PublicReadGetObject"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.misconfigured_bucket.arn}/*"
+      }
+    ]
+  })
 }
 
 # IAM User for Security Consultant with Read-Only Access
@@ -128,7 +148,7 @@ output "security_misconfigurations" {
   description = "List of intentional security misconfigurations in this environment"
   value = [
     "1. S3 bucket has public access blocks disabled",
-    "2. S3 bucket uses public-read ACL (publicly accessible)",
+    "2. S3 bucket uses public-read policy (publicly accessible)",
     "3. S3 bucket has no server-side encryption",
     "4. S3 bucket has no versioning enabled",
     "5. S3 bucket has no access logging configured"
